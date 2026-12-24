@@ -2,8 +2,8 @@
   <img src="icon.jpg" width="100" alt="HomeNX2">
   <h1>HomeNX2</h1>
   <p><strong>A native Home Assistant client for Nintendo Switch 2</strong></p>
-  <p>0.5.1 alpha · C++20 and SDL2 · English / Español · No WebKit</p>
-  <p><a href="docs/README.es.md">Leer en español</a> · <a href="#build-for-switch-2">Build</a> · <a href="#connect-your-home">Connect</a> · <a href="#controls">Controls</a></p>
+  <p>0.5.1 alpha · C++20 and SDL2 · English / Español / 日本語 · No WebKit</p>
+  <p><a href="docs/README.es.md">Leer en español</a> · <a href="docs/README.ja.md">日本語で読む</a> · <a href="#build-for-switch-2">Build</a> · <a href="#connect-your-home">Connect</a> · <a href="#controls">Controls</a></p>
   <img src="docs/images/exterior-050-en.png" width="900" alt="Home dashboard with interactive presence, lights and alerts">
 </div>
 

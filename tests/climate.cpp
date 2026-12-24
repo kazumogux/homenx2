@@ -1,6 +1,6 @@
 #include "dashboard.hpp"
 #include <cassert>
-inline string tr(string es,string){return es;}
+inline string tr(string es,string,string=""){return es;}
 #include "actions.hpp"
 int main() {
  Entity e{"climate.living","A/C","cool","°C"};
