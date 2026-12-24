@@ -17,4 +17,7 @@ with tempfile.TemporaryDirectory() as d:
     run('--language-test')
     assert (p/'language.txt').read_text()=='en'
     run('--check-english')
-    print("OK 1280x720, 5 continuous fills, persistent language")
+    run('--language-test')
+    assert (p/'language.txt').read_text()=='ja'
+    run('--check-japanese')
+    print("OK 1280x720, 5 continuous fills, persistent language (es/en/ja)")

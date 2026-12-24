@@ -28,13 +28,7 @@ void paintShape(const Shape &s, int fill, int edge) {
                        pts.back().y);
 }
 void centered(SDL_Point p, string text, int size, int ink) {
-  int width = 0;
-  for (auto ch : text)
-    if ((ch & 192) != 128) {
-      int a, b;
-      stbtt_GetCodepointHMetrics(&font, (unsigned char)ch, &a, &b);
-      width += int(a * stbtt_ScaleForMappingEmToPixels(&font, size) + 0.5f);
-    }
+  int width = textWidth(text, size);
   label(p.x - width / 2, p.y + 4, text, size, 180, 0x04142d);
   label(p.x - width / 2, p.y + 3, text, size, 180, ink);
 }
@@ -102,7 +96,7 @@ void drawHolo() {
       if (alarm) {
         alerts++;
         v.tint = red;
-        v.value = smoke ? tr("HUMO", "SMOKE") : tr("ABIERTA", "OPEN");
+        v.value = smoke ? tr("HUMO", "SMOKE", "煙検知") : tr("ABIERTA", "OPEN", "開");
       }
     }
   if (holo.active)
@@ -157,13 +151,13 @@ void drawHolo() {
   auto now = std::time(nullptr);
   if (auto t = std::localtime(&now)) {
     strftime(clock, sizeof clock, "%H:%M", t);
-    strftime(date, sizeof date, "%d / %m / %Y", t);
+    strftime(date, sizeof date, language == Ja ? "%Y / %m / %d" : "%d / %m / %Y", t);
   }
-  label(55, 143, holo.active ? "CASA   HOLO" : tr("MI CASA", "MY HOME"), 22,
+  label(55, 143, holo.active ? "CASA   HOLO" : tr("MI CASA", "MY HOME", "マイホーム"), 22,
         226, mint);
   label(50, 224, clock, 76, 250);
   label(56, 260, date, 21, 210, muted);
-  string names[] = {tr("Alertas","Alerts"),tr("En casa","At home"),tr("Luces","Lights")};
+  string names[] = {tr("Alertas","Alerts","アラート"),tr("En casa","At home","在宅"),tr("Luces","Lights","照明")};
   alerts=int(activeAlerts(dash.all).size());
   string counts[]={std::to_string(alerts),overview.people.count(),overview.lights.count()};
   for(int i=0;i<3;i++) {
@@ -177,7 +171,7 @@ void drawHolo() {
     label(253,y+30,">",17,17,mint);
   }
   rect(50, 505, 226, 50, 0x183f5f, 18);
-  label(71, 538, "Y     " + string(dash.inside ? "INTERIOR" : "EXTERIOR"), 20,
+  label(71, 538, "Y     " + (dash.inside ? tr("INTERIOR", "INTERIOR", "室内") : tr("EXTERIOR", "EXTERIOR", "外観")), 20,
         199, mint);
   int colors[] = {amber, 0xc0a1ff, mint, cyan, white, cyan};
   for (int i = 0; i < 6; i++) {
@@ -188,8 +182,8 @@ void drawHolo() {
     rect(878, y + 3, 286, 72, 0x132d4f, 16);
     if (!holo.active || !dash.slots[i].empty()) {
       auto title = overview.title(i), value = overview.value(i);
-      label(898, y + 29, title, title.size() > 25 ? 15 : 18, 247, tint);
-      label(898, y + 60, value, value.size() > 16 ? 18 : 24, 247);
+      label(898, y + 29, title, textWidth(title, 18) > 240 ? 15 : 18, 247, tint);
+      label(898, y + 60, value, textWidth(value, 24) > 240 ? 18 : 24, 247);
       continue;
     }
     string id = dash.slots[i].empty() ? holo.metrics[i] : dash.slots[i];
@@ -206,12 +200,12 @@ void drawHolo() {
                  i == 3 ? fabs(f) : f);
         val = buf;
         if (i == 3 && f != 0)
-          val = tr(f > 0 ? "Entra " : "Sale ", f > 0 ? "In " : "Out ") + val;
+          val = tr(f > 0 ? "Entra " : "Sale ", f > 0 ? "In " : "Out ", f > 0 ? "買電 " : "売電 ") + val;
       } else if (i == 5 && id == holo.metrics[i] && e.temp.empty())
         val = "—";
     }
     label(897, y + 32, slotName(i), 19, 110, tint);
-    label(1010, y + 33, val, val.size() > 10 ? 18 : 23, 150);
+    label(1010, y + 33, val, textWidth(val, 23) > 145 ? 18 : 23, 150);
     rect(897, y + 52, 244, 5, 0x294863, 2);
     if (id == holo.metrics[i] && std::isfinite(f) && i < 5) {
       int length =

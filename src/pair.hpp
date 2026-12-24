@@ -12,8 +12,13 @@
 #endif
 #include <optional>
 
-inline bool english = false;
-inline string tr(string es, string en) { return english ? en : es; }
+enum Lang { Es, En, Ja };
+inline Lang language = Es;
+inline string tr(string es, string en, string ja = "") {
+  if (language == Ja)
+    return ja.empty() ? en : ja;
+  return language == En ? en : es;
+}
 struct FD {
   int fd = -1;
   ~FD() { reset(); }
@@ -80,13 +85,15 @@ struct Pairing {
   static void check(bool ok) {
     if (!ok)
       throw std::runtime_error(
-          tr("No se pudo iniciar el QR local", "Local pairing unavailable"));
+          tr("No se pudo iniciar el QR local", "Local pairing unavailable",
+             "ローカルQRペアリングを開始できませんでした"));
   }
   void begin(uint32_t ip) {
     stop();
     if (!localIP(ip) && ip != htonl(INADDR_LOOPBACK))
       throw std::runtime_error(tr("Conecta a una red Wi-Fi privada",
-                                  "Connect to a private Wi-Fi network"));
+                                  "Connect to a private Wi-Fi network",
+                                  "プライベートWi-Fiネットワークに接続してください"));
     unsigned char rnd[24];
     ctx = std::make_unique<PairTLS>();
     unsigned char digest[32];
@@ -115,17 +122,19 @@ struct Pairing {
            tr("Comprueba la huella del certificado en la consola antes de "
               "introducir el token.",
               "Check the certificate fingerprint on your console before "
-              "entering the token.") +
+              "entering the token.",
+              "トークンを入力する前に、本体に表示されている証明書のフィンガープリントを確認してください。") +
            "</p><form autocomplete=off><label>" +
-           tr("Servidor Home Assistant", "Home Assistant server") +
+           tr("Servidor Home Assistant", "Home Assistant server", "Home Assistant サーバー") +
            R"HTML(<input type=url required placeholder="http://homeassistant.local:8123/" id=addr></label><label id=warning hidden><input type=checkbox id=lan> )HTML" +
            tr("Acepto enviar el token sin cifrar a Home Assistant por HTTP en "
               "mi red privada.",
               "I agree to send the token unencrypted to Home Assistant over "
-              "HTTP on my private network.") +
-           "<br><br></label><label>" + tr("Token de acceso", "Access token") +
+              "HTTP on my private network.",
+              "プライベートネットワーク上でHTTP経由（非暗号化）にてトークンをHome Assistantに送信することに同意します。") +
+           "<br><br></label><label>" + tr("Token de acceso", "Access token", "アクセストークン") +
            R"HTML(<input type=password required autocomplete=new-password id=tok></label><button>)HTML" +
-           tr("Enviar a la consola", "Send to console") +
+           tr("Enviar a la consola", "Send to console", "本体へ送信") +
            R"HTML(</button></form><p id=msg></p><script>
  const addr=document.getElementById('addr'),lan=document.getElementById('lan'),warning=document.getElementById('warning');
  addr.oninput=()=>{lan.checked=false;warning.hidden=!addr.value.trim().startsWith('http://');lan.required=!warning.hidden;};
@@ -133,10 +142,12 @@ struct Pairing {
  document.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.target;f.querySelector('button').disabled=true;
  try{const res=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,permitir_http:lan.checked,url:addr.value.trim(),token:tok.value.trim()})});if(!res.ok)throw Error();f.reset();f.hidden=true;msg.textContent=')HTML" +
            tr("Confirma el servidor en la consola.",
-              "Confirm the server on your console.") +
+              "Confirm the server on your console.",
+              "本体側でサーバーを確認してください。") +
            "';}catch{msg.textContent='" +
            tr("Revisa los datos o escanea de nuevo.",
-              "Check the details or scan again.") +
+              "Check the details or scan again.",
+              "入力内容を確認するか、もう一度スキャンしてください。") +
            "';f.querySelector('button').disabled=false;}};</script>";
   }
   void handle() {
@@ -191,7 +202,8 @@ struct Pairing {
   void tick() {
     if (SDL_GetTicks() - since >= 180000)
       throw std::runtime_error(
-          tr("QR caducado. Genera otro.", "QR expired. Generate another."));
+          tr("QR caducado. Genera otro.", "QR expired. Generate another.",
+             "QRコードの有効期限が切れました。再生成してください。"));
     if (peer.fd < 0) {
       if (pending)
         return;

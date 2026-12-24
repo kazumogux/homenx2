@@ -2,15 +2,15 @@
 #include <ctime>
 const int cyan = 0x65dafa, muted = 0x9cb6cf, amber = 0xffc267;
 string titleFor(int t) {
-  string names[] = {tr("Inicio", "Home"),        tr("Estancias", "Rooms"),
-                    tr("Favoritos", "Favorites"), tr("Ajustes", "Settings"), tr("Controles", "Controls"),
-                    tr("Clima", "Climate"),      tr("Búsqueda", "Search"), tr("Energía","Energy"), tr("Cámaras","Cameras"), tr("Escenas","Scenes")};
+  string names[] = {tr("Inicio", "Home", "ホーム"),        tr("Estancias", "Rooms", "部屋"),
+                    tr("Favoritos", "Favorites", "お気に入り"), tr("Ajustes", "Settings", "設定"), tr("Controles", "Controls", "操作"),
+                    tr("Clima", "Climate", "空調"),      tr("Búsqueda", "Search", "検索"), tr("Energía","Energy","エネルギー"), tr("Cámaras","Cameras","カメラ"), tr("Escenas","Scenes","シーン")};
   return names[t];
 }
 string slotName(int k) {
   string names[] = {
-      "Solar",           tr("Batería", "Battery"),  tr("Casa", "Home"),
-      tr("Red", "Grid"), tr("Vehículo", "Vehicle"), tr("Exterior", "Outside")};
+      tr("Solar", "Solar", "太陽光"),           tr("Batería", "Battery", "バッテリー"),  tr("Casa", "Home", "ホーム"),
+      tr("Red", "Grid", "系統電力"), tr("Vehículo", "Vehicle", "車両"), tr("Exterior", "Outside", "屋外")};
   return names[k];
 }
 void nav() {
@@ -51,7 +51,7 @@ void house(int active) {
     SDL_Rect dest{282, 98, 580, 439};
     SDL_RenderCopy(r, houseArt, nullptr, &dest);
   } else {
-    label(350, 330, tr("Imagen no disponible", "Image unavailable"), 24, 450, muted);
+    label(350, 330, tr("Imagen no disponible", "Image unavailable", "画像を表示できません"), 24, 450, muted);
   }
 }
 #include "automatic.hpp"

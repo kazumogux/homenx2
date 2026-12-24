@@ -24,9 +24,11 @@ SDL_VIDEODRIVER=dummy ./HomeNX2-linux --ui-048
 python3 tests/ui_service.py
 c++ -std=c++20 -Ivendor -Isrc tests/history.cpp -o /tmp/history && /tmp/history
 c++ -std=c++20 -Ivendor -Isrc tests/notices.cpp -o /tmp/notices && /tmp/notices
-# English screenshots, run in a clean fixture directory with romfs linked:
+# English / Japanese screenshots, run in a clean fixture directory with romfs linked:
 SDL_VIDEODRIVER=dummy ./HomeNX2-linux --ui-050-en
 HOMENX2_TEST_LANGUAGE=en python3 tests/ui_service.py
+SDL_VIDEODRIVER=dummy ./HomeNX2-linux --ui-050-ja
+HOMENX2_TEST_LANGUAGE=ja python3 tests/ui_service.py
 # Optional, requires Python websockets + curl with WSS:
 # c++ -std=c++20 -Ivendor -Isrc tests/events.cpp -o /tmp/events $(sdl2-config --cflags --libs) -lcurl -pthread
 # python3 tests/events.py /tmp/events
@@ -47,4 +49,4 @@ Do not commit `servidor.json`, private Casa Holo profiles, preferences or logs.
 
 ## Third-party notices
 
-See `vendor/`: Mbed TLS (Apache 2.0), Outfit (OFL), nlohmann/json and Makefile template (MIT), stb headers and Project Nayuki's QR source. CA bundle from curl.
+See `vendor/`: Mbed TLS (Apache 2.0), Outfit (OFL), IPA P Gothic (IPA Font License v1.0), nlohmann/json and Makefile template (MIT), stb headers and Project Nayuki's QR source. CA bundle from curl.

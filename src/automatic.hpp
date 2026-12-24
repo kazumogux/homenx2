@@ -18,9 +18,9 @@ struct Overview {
              (known < total ? " ?" : "");
     }
   };
-  Group alerts{tr("Alertas", "Alerts")}, people{tr("En casa", "At home")},
-      lights{tr("Luces", "Lights")}, hvac{tr("Clima", "Climate")},
-      switches{tr("Interrupt.", "Switches")}, covers{tr("Aperturas", "Open")};
+  Group alerts{tr("Alertas", "Alerts", "アラート")}, people{tr("En casa", "At home", "在宅")},
+      lights{tr("Luces", "Lights", "照明")}, hvac{tr("Clima", "Climate", "空調")},
+      switches{tr("Interrupt.", "Switches", "スイッチ")}, covers{tr("Aperturas", "Open", "開閉")};
   vector<Group> groups;
   vector<string> ids;
   std::map<string, const Entity *> lookup;
@@ -84,7 +84,7 @@ struct Overview {
     auto it = lookup.find(ids[i]);
     if (it != lookup.end())
       return it->second->name;
-    return ids[i].empty() ? tr("Asignar", "Assign") : ids[i];
+    return ids[i].empty() ? tr("Asignar", "Assign", "割り当て") : ids[i];
   }
   string value(int i) const {
     auto it = lookup.find(ids[i]);
@@ -96,20 +96,20 @@ struct Overview {
     if (!e.temp.empty())
       return e.temp;
     if (e.state == "on")
-      return tr("Encendido", "On");
+      return tr("Encendido", "On", "オン");
     if (e.state == "off")
-      return tr("Apagado", "Off");
+      return tr("Apagado", "Off", "オフ");
     if (e.state == "open")
-      return tr("Abierto", "Open");
+      return tr("Abierto", "Open", "開");
     if (e.state == "closed")
-      return tr("Cerrado", "Closed");
+      return tr("Cerrado", "Closed", "閉");
     return e.state + (e.unit.empty() ? "" : " " + e.unit);
   }
 };
 void schematic(const Overview &o) {
   if (!dash.inside) {
     house(o.lights.on);
-    label(400,561,tr("Vista ilustrativa","Illustrative view"),17,230,muted);
+    label(400,561,tr("Vista ilustrativa","Illustrative view","イメージ表示"),17,230,muted);
     return;
   }
   SDL_Rect dest{368,94,408,306};
@@ -122,14 +122,15 @@ void schematic(const Overview &o) {
     bool focus=dash.tile==9+page*6+j;
     rect(x,y,178,46,focus?mint:0x29465e,11);
     if(!focus) rect(x+2,y+2,174,42,0x142e49,9);
-    label(x+11,y+20,g.name,16,155,focus?navy:white);
-    label(x+11,y+37,g.state+(g.state=="1"?tr(" accesorio"," device"):tr(" accesorios"," devices")),13,155,focus?navy:muted);
+    string roomLabel = g.name == "Sin asignar / Unassigned" ? tr("Sin asignar / Unassigned", "Sin asignar / Unassigned", "未割り当て") : g.name;
+    label(x+11,y+20,roomLabel,16,155,focus?navy:white);
+    label(x+11,y+37,g.state+(g.state=="1"?tr(" accesorio"," device"," 台のデバイス"):tr(" accesorios"," devices"," 台のデバイス")),13,155,focus?navy:muted);
   }
-  if(groups.empty()) label(315,460,tr("No hay estancias con accesorios","No rooms with accessories"),20,530,muted);
+  if(groups.empty()) label(315,460,tr("No hay estancias con accesorios","No rooms with accessories","デバイスの登録された部屋がありません"),20,530,muted);
   if(groups.size()>6) {
     rect(296,516,92,34,0x142e49,8);label(324,540,"<",22,50,mint);
     rect(762,516,92,34,0x142e49,8);label(790,540,">",22,50,mint);
     label(530,540,std::to_string(page+1)+" / "+std::to_string((groups.size()+5)/6),20,120,muted);
   }
-  label(367,574,tr("Estancias de Home Assistant · Vista ilustrativa","Home Assistant rooms · Illustrative view"),16,500,muted);
+  label(367,574,tr("Estancias de Home Assistant · Vista ilustrativa","Home Assistant rooms · Illustrative view","Home Assistant の部屋 · イメージ表示"),16,500,muted);
 }

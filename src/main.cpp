@@ -38,32 +38,37 @@ void exitLog(const char *line, bool first = false) {
   }
 }
 void changeLang() {
-  english = !english;
+  language = language == Es ? En : language == En ? Ja : Es;
   std::ofstream f(pref);
-  f << (english ? "en" : "es");
+  f << (language == En ? "en" : language == Ja ? "ja" : "es");
   f.close();
 }
 string localError(string v) {
-  if (!english)
+  if (language == Es)
     return v;
-  static const std::pair<string, string> errors[] = {
-      {"Respuesta inesperada", "Unexpected response"},
+  static const struct { const char *es, *en, *ja; } errors[] = {
+      {"Respuesta inesperada", "Unexpected response", "予期しない応答です"},
       {"Falta servidor.json. Consulta la guía.",
-       "Missing servidor.json. See the guide."},
-      {"Revisa la URL y el protocolo", "Check the server URL and protocol"},
-      {"Revisa el token", "Check the token"},
-      {"DNS .local (6) - Usa la IP LAN", "DNS .local (6) - Use the LAN IP"},
-      {"Error de red", "Network error"},
-      {"Memoria insuficiente", "Out of memory"},
-      {"Certificado no válido", "Invalid certificate"},
+       "Missing servidor.json. See the guide.",
+       "servidor.json が見つかりません。ガイドを確認してください。"},
+      {"Revisa la URL y el protocolo", "Check the server URL and protocol",
+       "サーバーURLとプロトコルを確認してください"},
+      {"Revisa el token", "Check the token", "トークンを確認してください"},
+      {"DNS .local (6) - Usa la IP LAN", "DNS .local (6) - Use the LAN IP",
+       "DNS .local (6) - LAN IPアドレスを使用してください"},
+      {"Error de red", "Network error", "ネットワークエラー"},
+      {"Memoria insuficiente", "Out of memory", "メモリ不足です"},
+      {"Certificado no válido", "Invalid certificate", "証明書が無効です"},
 
-      {"Token rechazado", "Token rejected"},
-      {"Solo lectura", "Read only"},
-      {"Error al procesar datos", "Data processing error"},
-      {"No se pudo iniciar la tarea", "Could not start task"}};
-  for (auto &[es, en] : errors)
-    if (v == es)
-      return en;
+      {"Token rechazado", "Token rejected", "トークンが拒否されました"},
+      {"Solo lectura", "Read only", "読み取り専用です"},
+      {"Error al procesar datos", "Data processing error",
+       "データの処理に失敗しました"},
+      {"No se pudo iniciar la tarea", "Could not start task",
+       "タスクを開始できませんでした"}};
+  for (auto &e : errors)
+    if (v == e.es)
+      return language == Ja ? e.ja : e.en;
   return v;
 }
 
@@ -77,7 +82,8 @@ string localError(string v) {
 SDL_Renderer *r;
 SDL_Texture *art;
 SDL_Texture *houseArt = nullptr, *interiorArt = nullptr;
-stbtt_fontinfo font;
+stbtt_fontinfo font, jpFont;
+bool hasJpFont = false;
 constexpr int mint = 0x5ff6c5, white = 0xf6f8ff, navy = 0x03122c,
               panel = 0x172842;
 void color(int c) {
@@ -93,26 +99,59 @@ void rect(int x, int y, int w, int h, int c, int radius = 0) {
   }
 }
 void img(SDL_Rect from, SDL_Rect to) { SDL_RenderCopy(r, art, &from, &to); }
+int nextCodepoint(const unsigned char *&p) {
+  int cp = *p++;
+  if (cp >= 192) {
+    int n = cp < 224 ? 1 : cp < 240 ? 2 : 3;
+    cp &= (1 << (6 - n)) - 1;
+    while (n-- && *p)
+      cp = cp * 64 + (*p++ & 63);
+  }
+  return cp;
+}
+stbtt_fontinfo *pickFont(int cp, int &glyph) {
+  glyph = stbtt_FindGlyphIndex(&font, cp);
+  if (!glyph && hasJpFont) {
+    int g = stbtt_FindGlyphIndex(&jpFont, cp);
+    if (g) {
+      glyph = g;
+      return &jpFont;
+    }
+  }
+  return &font;
+}
+int textWidth(const string &s, int size) {
+  float scaleMain = stbtt_ScaleForMappingEmToPixels(&font, size);
+  float scaleJp = hasJpFont ? stbtt_ScaleForMappingEmToPixels(&jpFont, size) : scaleMain;
+  const auto *p = (const unsigned char *)s.c_str();
+  int width = 0;
+  while (*p) {
+    int cp = nextCodepoint(p), glyph = 0;
+    auto *f = pickFont(cp, glyph);
+    float scale = f == &jpFont ? scaleJp : scaleMain;
+    int adv, b;
+    stbtt_GetGlyphHMetrics(f, glyph, &adv, &b);
+    width += int(adv * scale + 0.5f);
+  }
+  return width;
+}
 void label(int x, int y, string s, int size, int limit, int c = white) {
-  float scale = stbtt_ScaleForMappingEmToPixels(&font, size);
+  float scaleMain = stbtt_ScaleForMappingEmToPixels(&font, size);
+  float scaleJp = hasJpFont ? stbtt_ScaleForMappingEmToPixels(&jpFont, size) : scaleMain;
   const auto *p = (const unsigned char *)s.c_str();
   int end = x + limit;
   SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
   while (*p) {
-    int cp = *p++;
-    if (cp >= 192) {
-      int n = cp < 224 ? 1 : cp < 240 ? 2 : 3;
-      cp &= (1 << (6 - n)) - 1;
-      while (n-- && *p)
-        cp = cp * 64 + (*p++ & 63);
-    }
+    int cp = nextCodepoint(p), glyph = 0;
+    auto *f = pickFont(cp, glyph);
+    float scale = f == &jpFont ? scaleJp : scaleMain;
     int adv, b;
-    stbtt_GetCodepointHMetrics(&font, cp, &adv, &b);
+    stbtt_GetGlyphHMetrics(f, glyph, &adv, &b);
     if (x + adv * scale > end)
       break;
     int w, h, dx, dy;
     auto bmp =
-        stbtt_GetCodepointBitmap(&font, scale, scale, cp, &w, &h, &dx, &dy);
+        stbtt_GetGlyphBitmap(f, scale, scale, glyph, &w, &h, &dx, &dy);
     for (int j = 0; j < h; j++)
       for (int i = 0; i < w; i++)
         if (auto alpha = bmp[j * w + i]) {
@@ -137,13 +176,13 @@ string addr = "https://", secret;
 const string keys = "1234567890qwertyuiopasdfghjkl-zxcvbnm._~:/[]";
 string keyname(int i) {
   if (i == 44)
-    return tr("May", "Cap");
+    return tr("May", "Cap", "大");
   if (i == 45)
-    return "Del";
+    return tr("Del", "Del", "削除");
   if (i == 46)
     return "OK";
   if (i == 47)
-    return tr("Fin", "End");
+    return tr("Fin", "End", "完了");
   return string(1, caps ? toupper(keys[i]) : keys[i]);
 }
 int pos = 0, menu = 0;
@@ -282,7 +321,7 @@ void loadDetail() {
         stbi_image_free(px);}
     }
     if(next){if(cameraTexture)SDL_DestroyTexture(cameraTexture);cameraTexture=next;cameraW=w;cameraH=h;}
-    else message=tr("Imagen no compatible","Unsupported image");
+    else message=tr("Imagen no compatible","Unsupported image","非対応の画像形式です");
   } else {
     auto series=parseHistory(job.history);
     historyValues=std::move(series.values);historyTimes=std::move(series.times);historyTimed=series.timed;
@@ -321,10 +360,10 @@ void poll() {
     bool wasOnline=online;
     online=message.empty();
     failures=online?0:std::min(5,failures+1);
-    if(online && !wasOnline) {banner=tr("Conexión recuperada","Connection restored");bannerUntil=SDL_GetTicks()+4000;}
+    if(online && !wasOnline) {banner=tr("Conexión recuperada","Connection restored","接続が復旧しました");bannerUntil=SDL_GetTicks()+4000;}
     if (message.empty()) {
       if (screen != Live && climatePending.empty() && !job.initial) {
-        if (!saveServer(job.api)) message = tr("No se pudo guardar el servidor", "Could not save server");
+        if (!saveServer(job.api)) message = tr("No se pudo guardar el servidor", "Could not save server", "サーバー設定を保存できませんでした");
         savedServer = hasSavedServer();
       }
       string id = items.empty() ? "" : items[std::clamp(pos,0,int(items.size())-1)].id;
@@ -340,7 +379,7 @@ void poll() {
       if(screen==Live && !dash.all.empty()) {
         auto alerts=activeAlerts(dash.all);
         for(auto &a:alerts)if(std::none_of(oldAlerts.begin(),oldAlerts.end(),[&](auto &e){return e.id==a.id;})){
-          banner=tr("Nueva alerta: ","New alert: ")+a.name;bannerUntil=SDL_GetTicks()+5000;break;
+          banner=tr("Nueva alerta: ","New alert: ","新しいアラート: ")+a.name;bannerUntil=SDL_GetTicks()+5000;break;
         }
       }
       screen = Live;
@@ -430,45 +469,45 @@ void openInteriorRoom(int i) {
   showTab(Rooms); dash.room=groups[i].id.substr(5); dash.roomFromInterior=true; showTab(Rooms);
 }
 string stateText(const Entity &e) {
-  if(e.state=="home") return tr("En casa","At home");
-  if(e.state=="not_home") return tr("Fuera","Away");
-  if(e.state=="on") return tr("Encendida","On");
-  if(e.state=="off") return tr("Apagada","Off");
-  if(e.state=="open") return tr("Abierta","Open");
-  if(e.state=="closed") return tr("Cerrada","Closed");
-  if(e.state=="cool") return tr("Frío","Cool");
-  if(e.state=="heat") return tr("Calor","Heat");
-  if(e.state=="auto" || e.state=="heat_cool") return tr("Automático","Auto");
-  if(!available(e)) return tr("No disponible","Unavailable");
+  if(e.state=="home") return tr("En casa","At home","在宅");
+  if(e.state=="not_home") return tr("Fuera","Away","外出");
+  if(e.state=="on") return tr("Encendida","On","オン");
+  if(e.state=="off") return tr("Apagada","Off","オフ");
+  if(e.state=="open") return tr("Abierta","Open","開");
+  if(e.state=="closed") return tr("Cerrada","Closed","閉");
+  if(e.state=="cool") return tr("Frío","Cool","冷房");
+  if(e.state=="heat") return tr("Calor","Heat","暖房");
+  if(e.state=="auto" || e.state=="heat_cool") return tr("Automático","Auto","自動");
+  if(!available(e)) return tr("No disponible","Unavailable","利用不可");
   return e.state;
 }
 string deviceType(const Entity &e){
   auto d=e.domain();
-  if(d=="light")return tr("Luz","Light");
-  if(d=="switch")return tr("Interruptor","Switch");
-  if(d=="climate")return tr("Clima","Climate");
-  if(d=="cover")return tr("Persiana","Cover");
-  if(d=="fan")return tr("Ventilador","Fan");
-  if(d=="media_player")return tr("Multimedia","Media");
-  if(d=="vacuum")return tr("Aspirador","Vacuum");
-  if(d=="scene")return tr("Escena","Scene");
-  if(d=="camera")return tr("Cámara","Camera");
-  if(d=="sensor")return tr("Sensor","Sensor");
+  if(d=="light")return tr("Luz","Light","照明");
+  if(d=="switch")return tr("Interruptor","Switch","スイッチ");
+  if(d=="climate")return tr("Clima","Climate","空調");
+  if(d=="cover")return tr("Persiana","Cover","シャッター");
+  if(d=="fan")return tr("Ventilador","Fan","扇風機");
+  if(d=="media_player")return tr("Multimedia","Media","メディア");
+  if(d=="vacuum")return tr("Aspirador","Vacuum","掃除機");
+  if(d=="scene")return tr("Escena","Scene","シーン");
+  if(d=="camera")return tr("Cámara","Camera","カメラ");
+  if(d=="sensor")return tr("Sensor","Sensor","センサー");
   return d;
 }
 string climateActionLabel(const Action &a) {
   if(a.service=="set_hvac_mode") {
-    if(a.name=="cool") return tr("Frío","Cool");
-    if(a.name=="heat") return tr("Calor","Heat");
-    if(a.name=="off") return tr("Apagado","Off");
-    if(a.name=="auto" || a.name=="heat_cool") return tr("Automático","Auto");
-    if(a.name=="dry") return tr("Seco","Dry");
-    if(a.name=="fan_only") return tr("Ventilador","Fan only");
+    if(a.name=="cool") return tr("Frío","Cool","冷房");
+    if(a.name=="heat") return tr("Calor","Heat","暖房");
+    if(a.name=="off") return tr("Apagado","Off","オフ");
+    if(a.name=="auto" || a.name=="heat_cool") return tr("Automático","Auto","自動");
+    if(a.name=="dry") return tr("Seco","Dry","除湿");
+    if(a.name=="fan_only") return tr("Ventilador","Fan only","送風");
   }
-  if(a.service=="set_fan_mode") return tr("Vent. · ","Fan · ")+a.name;
-  if(a.service=="set_preset_mode") return tr("Perfil · ","Preset · ")+a.name;
-  if(a.service=="set_swing_mode") return tr("Aleta · ","Swing · ")+a.name;
-  if(a.service=="set_swing_horizontal_mode") return tr("Aleta H · ","H swing · ")+a.name;
+  if(a.service=="set_fan_mode") return tr("Vent. · ","Fan · ","風量 · ")+a.name;
+  if(a.service=="set_preset_mode") return tr("Perfil · ","Preset · ","プリセット · ")+a.name;
+  if(a.service=="set_swing_mode") return tr("Aleta · ","Swing · ","風向 · ")+a.name;
+  if(a.service=="set_swing_horizontal_mode") return tr("Aleta H · ","H swing · ","左右風向 · ")+a.name;
   return a.name;
 }
 bool climateActive(const Action &a) {
@@ -485,14 +524,14 @@ void drawClimate() {
   rect(145,82,910,522,mint,24);rect(148,85,904,516,navy,22);
   label(175,133,selectedAction.name,32,860);
   Action currentMode{selectedAction.state,"set_hvac_mode"};
-  string current=tr("Climatización","Climate")+" · "+climateActionLabel(currentMode);
+  string current=tr("Climatización","Climate","空調")+" · "+climateActionLabel(currentMode);
   if(selectedAction.attrs.contains("current_temperature") && selectedAction.attrs["current_temperature"].is_number())
-    current+="   ·   "+tr("Actual ","Current ")+degrees(selectedAction.attrs["current_temperature"].get<double>());
+    current+="   ·   "+tr("Actual ","Current ","現在 ")+degrees(selectedAction.attrs["current_temperature"].get<double>());
   label(175,163,current,20,840,cyan);
   if(slider==0) {
     auto &a=opts[0]; bool focus=actionPos==0;
     rect(171,180,858,130,focus?mint:0x29465e,16);rect(174,183,852,124,panel,14);
-    label(194,213,tr("Temperatura objetivo","Target temperature"),22,380,muted);
+    label(194,213,tr("Temperatura objetivo","Target temperature","設定温度"),22,380,muted);
     label(193,268,degrees(adjustValue),44,170,mint);
     rect(371,242,454,10,0x405972,5);
     int fill=int(454*(adjustValue-a.lo)/(a.hi-a.lo));
@@ -500,11 +539,11 @@ void drawClimate() {
     rect(364+fill,233,16,28,white,8);
     label(370,285,degrees(a.lo),17,100,muted);label(780,285,degrees(a.hi),17,70,muted);
     rect(850,222,155,61,focus?mint:0x205451,12);
-    label(870,261,tr("A Aplicar","A Apply"),22,126,focus?navy:mint);
+    label(870,261,tr("A Aplicar","A Apply","A 適用"),22,126,focus?navy:mint);
   }
   int top=slider==0?322:190, rows=slider==0?4:7, count=rows*4;
   int page=std::max(0,actionPos-first)/count, n=int(opts.size())-first;
-  label(175,top+21,tr("Modos y ajustes","Modes and settings"),21,500,cyan);
+  label(175,top+21,tr("Modos y ajustes","Modes and settings","モードと設定"),21,500,cyan);
   if(n>count) {label(700,top+21,"ZL  <    "+std::to_string(page+1)+" / "+std::to_string((n+count-1)/count)+"    >  ZR",18,320,muted);}
   for(int j=0;j<count && first+page*count+j<(int)opts.size();j++) {
     int i=first+page*count+j, x=172+j%4*215,y=top+31+j/4*49;
@@ -513,7 +552,7 @@ void drawClimate() {
     label(x+10,y+27,climateActionLabel(opts[i]),17,177,focus?navy:active?mint:white);
     if(active) rect(x+190,y+14,9,9,focus?navy:mint,5);
   }
-  string hint=worker?tr("Actualizando…","Refreshing…"):message.empty()?tr("↑ ↓ Elegir   ← → Ajustar / elegir   A Aplicar   B Volver","↑ ↓ Select   ← → Adjust / select   A Apply   B Back"):localError(message);
+  string hint=worker?tr("Actualizando…","Refreshing…","更新中…"):message.empty()?tr("↑ ↓ Elegir   ← → Ajustar / elegir   A Aplicar   B Volver","↑ ↓ Select   ← → Adjust / select   A Apply   B Back","↑ ↓ 選択   ← → 調整 / 選択   A 適用   B 戻る"):localError(message);
   label(175,585,hint,18,850,message.empty()?muted:amber);
 }
 
@@ -549,33 +588,37 @@ void closeDetail(){
 }
 void openNotices(){noticeOpen=true;noticeDetail=false;noticePos=noticeLine=0;events.inbox.requested=true;dirty=true;}
 string settingsName(int i){
-  string names[]={tr("Escenas","Scenes"),tr("Cámaras","Cameras"),tr("Energía e historial","Energy & history"),
-    tr("Modo nocturno","Night mode"),tr("Actualización","Refresh interval"),tr("Indicadores automáticos","Automatic metrics"),
-    tr("Idioma","Language"),tr("Reconectar","Reconnect"),tr("Cambiar servidor","Change server")};
+  string names[]={tr("Escenas","Scenes","シーン"),tr("Cámaras","Cameras","カメラ"),tr("Energía e historial","Energy & history","エネルギーと履歴"),
+    tr("Modo nocturno","Night mode","ナイトモード"),tr("Actualización","Refresh interval","更新間隔"),tr("Indicadores automáticos","Automatic metrics","自動インジケーター"),
+    tr("Idioma","Language","言語"),tr("Reconectar","Reconnect","再接続"),tr("Cambiar servidor","Change server","サーバー変更")};
   return names[i];
 }
 void drawSettings(){
-  label(35,135,tr("Ajustes de mi casa","My home settings"),34,900);
-  string values[]={"", "", "",dash.dim?tr("Activado","On"):tr("Desactivado","Off"),std::to_string(dash.refreshSeconds)+" s",tr("Restablecer los seis indicadores","Reset all six metrics"),english?"English":"Español", online?(events.connected.load()?tr("Conectado · eventos","Connected · events"):tr("Conectado · REST","Connected · REST")):tr("Sin conexión","Offline"),tr("Volver a configuración","Return to setup")};
+  label(35,135,tr("Ajustes de mi casa","My home settings","ホーム設定"),34,900);
+  string values[]={"", "", "",dash.dim?tr("Activado","On","オン"):tr("Desactivado","Off","オフ"),std::to_string(dash.refreshSeconds)+tr(" s"," s"," 秒"),tr("Restablecer los seis indicadores","Reset all six metrics","6つの指標をリセット"),language==En?"English":language==Ja?"日本語":"Español", online?(events.connected.load()?tr("Conectado · eventos","Connected · events","接続済み · イベント"):tr("Conectado · REST","Connected · REST","接続済み · REST")):tr("Sin conexión","Offline","オフライン"),tr("Volver a configuración","Return to setup","初期設定に戻る")};
   for(int i=0;i<9;i++){
     int x=30+(i%3)*387,y=169+(i/3)*139;
     bool focus=i==settingsPos;
     rect(x,y,370,120,focus?mint:0x29465e,19);rect(x+3,y+3,364,114,panel,16);
     label(x+20,y+48,settingsName(i),24,332,focus?mint:white);
-    label(x+20,y+84,values[i].empty()?tr("Abrir →","Open →"):values[i],18,332,muted);
+    label(x+20,y+84,values[i].empty()?tr("Abrir →","Open →","開く →"):values[i],18,332,muted);
   }
 }
 // Wrap text by actual glyph width, never splitting UTF-8 codepoints.
 vector<string> wrappedLines(const string &text,int size,int limit){
   string input=text;std::replace(input.begin(),input.end(),'\t',' ');
-  vector<string> rows;float scale=stbtt_ScaleForMappingEmToPixels(&font,size);
+  vector<string> rows;
+  float scaleMain=stbtt_ScaleForMappingEmToPixels(&font,size);
+  float scaleJp=hasJpFont?stbtt_ScaleForMappingEmToPixels(&jpFont,size):scaleMain;
   size_t p=0,start=0,lastSpace=string::npos;
   int width=0;
   while(p<input.size()){
     size_t from=p;unsigned char lead=input[p++];int cp=lead;
     if(lead>=192){int n=lead<224?1:lead<240?2:3;cp=lead&((1<<(6-n))-1);while(n--&&p<input.size())cp=cp*64+(static_cast<unsigned char>(input[p++])&63);}
     if(cp=='\n'){rows.push_back(input.substr(start,from-start));start=p;lastSpace=string::npos;width=0;continue;}
-    int adv,b;stbtt_GetCodepointHMetrics(&font,cp,&adv,&b);int pixels=int(adv*scale+.5f);
+    int glyph=0;auto *f=pickFont(cp,glyph);
+    float scale=f==&jpFont?scaleJp:scaleMain;
+    int adv,b;stbtt_GetGlyphHMetrics(f,glyph,&adv,&b);int pixels=int(adv*scale+.5f);
     if(width+pixels>limit&&from>start){
       size_t stop=lastSpace!=string::npos&&lastSpace>start?lastSpace:from;
       rows.push_back(input.substr(start,stop-start));
@@ -589,7 +632,7 @@ vector<string> wrappedLines(const string &text,int size,int limit){
   if(start<input.size()||rows.empty())rows.push_back(input.substr(start));
   return rows;
 }
-string noticeTitle(const Notice &n){return n.title.empty()?tr("Notificación","Notification"):n.title;}
+string noticeTitle(const Notice &n){return n.title.empty()?tr("Notificación","Notification","通知"):n.title;}
 void drawNotices(){
   rect(160,85,880,505,mint,24);rect(163,88,874,499,navy,22);
   if(noticeDetail){
@@ -602,15 +645,15 @@ void drawNotices(){
     rect(185,528,75,46,panel,10);label(212,558,"<",22,45,mint);
     label(272,558,std::to_string(noticeLine+1)+" / "+std::to_string(pages),20,88,mint);
     rect(345,528,55,46,panel,10);label(365,558,">",22,30,mint);
-    rect(710,528,290,46,panel,10);label(730,558,tr("B Volver a notificaciones","B Back to notifications"),20,260,mint);
+    rect(710,528,290,46,panel,10);label(730,558,tr("B Volver a notificaciones","B Back to notifications","B 通知一覧に戻る"),20,260,mint);
     return;
   }
-  label(190,138,tr("Notificaciones","Notifications")+" · "+std::to_string(notices.rows.size()),32,800);
-  string status=notices.status==NoticeStatus::Ready?tr("Home Assistant · Solo lectura","Home Assistant · Read only"):notices.status==NoticeStatus::Unavailable?tr("No disponible · WebSocket requerido","Unavailable · WebSocket required"):notices.status==NoticeStatus::Disconnected?tr("Sin conexión · Últimos datos","Disconnected · Last known data"):tr("Esperando a Home Assistant…","Waiting for Home Assistant…");
+  label(190,138,tr("Notificaciones","Notifications","通知")+" · "+std::to_string(notices.rows.size()),32,800);
+  string status=notices.status==NoticeStatus::Ready?tr("Home Assistant · Solo lectura","Home Assistant · Read only","Home Assistant · 読み取り専用"):notices.status==NoticeStatus::Unavailable?tr("No disponible · WebSocket requerido","Unavailable · WebSocket required","利用不可 · WebSocket が必要です"):notices.status==NoticeStatus::Disconnected?tr("Sin conexión · Últimos datos","Disconnected · Last known data","切断中 · 最終取得データ"):tr("Esperando a Home Assistant…","Waiting for Home Assistant…","Home Assistant を待機中…");
   label(190,168,status,18,800,notices.status==NoticeStatus::Ready?muted:amber);
   noticePos=std::clamp(noticePos,0,std::max(0,int(notices.rows.size())-1));
   int page=noticePos/5;
-  if(notices.rows.empty() && notices.status==NoticeStatus::Ready)label(190,260,tr("No hay notificaciones","No notifications"),28,800,mint);
+  if(notices.rows.empty() && notices.status==NoticeStatus::Ready)label(190,260,tr("No hay notificaciones","No notifications","通知はありません"),28,800,mint);
   for(int i=0;i<5 && page*5+i<(int)notices.rows.size();i++){
     auto &n=notices.rows[page*5+i];int y=183+i*65;bool focus=noticePos==page*5+i;
     rect(185,y,830,59,focus?mint:panel,12);if(focus)rect(188,y+3,824,53,panel,10);
@@ -621,21 +664,21 @@ void drawNotices(){
   rect(185,528,75,46,panel,10);label(212,558,"<",22,45,mint);
   label(272,558,std::to_string(page+1)+" / "+std::to_string(std::max(1,int((notices.rows.size()+4)/5))),20,88,mint);
   rect(345,528,55,46,panel,10);label(365,558,">",22,30,mint);
-  rect(415,528,230,46,panel,10);label(430,558,tr("X Actualizar","X Refresh"),21,210,mint);
-  label(675,558,tr("A Leer    B Volver","A Read    B Back"),21,330,mint);
+  rect(415,528,230,46,panel,10);label(430,558,tr("X Actualizar","X Refresh","X 更新"),21,210,mint);
+  label(675,558,tr("A Leer    B Volver","A Read    B Back","A 開く    B 戻る"),21,330,mint);
 }
 void drawDetail(){
   rect(145,76,910,526,mint,24);rect(148,79,904,520,navy,22);
   label(175,126,detailEntity.name,32,detailEntity.domain()=="camera"?850:535);
   if(detailEntity.domain()=="camera"){
-    label(175,155,cameraAuto?tr("Instantáneas automáticas · cada 3 s","Automatic snapshots · every 3 s"):tr("Instantánea · actualización manual","Snapshot · manual refresh"),19,840,muted);
+    label(175,155,cameraAuto?tr("Instantáneas automáticas · cada 3 s","Automatic snapshots · every 3 s","自動スナップショット · 3秒ごと"):tr("Instantánea · actualización manual","Snapshot · manual refresh","スナップショット · 手動更新"),19,840,muted);
     if(cameraTexture){double scale=std::min(830./cameraW,350./cameraH);int w=int(cameraW*scale),h=int(cameraH*scale);SDL_Rect dst{600-w/2,170+(350-h)/2,w,h};SDL_RenderCopy(r,cameraTexture,nullptr,&dst);}
-    rect(175,550,210,39,panel,9);label(190,577,tr("A Actualizar","A Refresh"),21,185,mint);
-    rect(400,550,350,39,cameraAuto?0x205451:panel,9);label(415,577,cameraAuto?tr("X Auto activado","X Auto on"):tr("X Auto desactivado","X Auto off"),21,325,mint);
-    rect(765,550,260,39,panel,9);label(790,577,tr("B Volver","B Back"),21,225,mint);
-    if(worker||!message.empty()||!cameraTexture)label(175,540,worker?tr("Actualizando…","Refreshing…"):message.empty()?tr("Sin imagen","No image"):localError(message),19,840,amber);
+    rect(175,550,210,39,panel,9);label(190,577,tr("A Actualizar","A Refresh","A 更新"),21,185,mint);
+    rect(400,550,350,39,cameraAuto?0x205451:panel,9);label(415,577,cameraAuto?tr("X Auto activado","X Auto on","X 自動更新 オン"):tr("X Auto desactivado","X Auto off","X 自動更新 オフ"),21,325,mint);
+    rect(765,550,260,39,panel,9);label(790,577,tr("B Volver","B Back","B 戻る"),21,225,mint);
+    if(worker||!message.empty()||!cameraTexture)label(175,540,worker?tr("Actualizando…","Refreshing…","更新中…"):message.empty()?tr("Sin imagen","No image","画像がありません"):localError(message),19,840,amber);
   } else {
-    label(175,155,tr("Historial","History")+" · "+std::to_string(historyHours)+" h"+(historyTimed?tr(" · Eje temporal"," · Time axis"):tr(" · Orden de muestras"," · Sample order")),19,620,muted);
+    label(175,155,tr("Historial","History","履歴")+" · "+std::to_string(historyHours)+tr(" h"," h","時間")+(historyTimed?tr(" · Eje temporal"," · Time axis"," · 時間軸"):tr(" · Orden de muestras"," · Sample order"," · サンプル順")),19,620,muted);
     const int hours[]={1,6,24};
     for(int i=0;i<3;i++){int x=725+i*100;rect(x,120,92,42,historyHours==hours[i]?0x205451:panel,9);label(x+19,148,std::to_string(hours[i])+" h",21,72,historyHours==hours[i]?mint:white);}
     if(!historyValues.empty()){
@@ -651,13 +694,13 @@ void drawDetail(){
       if(historyTimed){
         label(210,545,historyHours==1?"-60 min":"-"+std::to_string(historyHours)+" h",18,180,muted);
         label(565,545,historyHours==1?"-30 min":"-"+std::to_string(historyHours/2)+" h",18,150,muted);
-        label(930,545,tr("Ahora","Now"),18,80,muted);
+        label(930,545,tr("Ahora","Now","現在"),18,80,muted);
       }
     }
-    if(worker||!message.empty()||historyValues.empty())label(175,540,worker?tr("Cargando…","Loading…"):message.empty()?tr("Sin datos disponibles","No data available"):localError(message),20,840,amber);
-    rect(175,550,270,39,panel,9);label(190,577,tr("A Actualizar","A Refresh"),21,245,mint);
-    label(480,577,tr("ZL/ZR Periodo","ZL/ZR Period"),21,260,muted);
-    rect(765,550,260,39,panel,9);label(790,577,tr("B Volver","B Back"),21,225,mint);
+    if(worker||!message.empty()||historyValues.empty())label(175,540,worker?tr("Cargando…","Loading…","読み込み中…"):message.empty()?tr("Sin datos disponibles","No data available","データがありません"):localError(message),20,840,amber);
+    rect(175,550,270,39,panel,9);label(190,577,tr("A Actualizar","A Refresh","A 更新"),21,245,mint);
+    label(480,577,tr("ZL/ZR Periodo","ZL/ZR Period","ZL/ZR 期間切替"),21,260,muted);
+    rect(765,550,260,39,panel,9);label(790,577,tr("B Volver","B Back","B 戻る"),21,225,mint);
   }
 }
 void draw() {
@@ -666,15 +709,15 @@ void draw() {
   if (screen == Home) {
     img({0, 0, 1199, 650}, {0, 0, 1200, 675});
     rect(0, 125, 480, 460, navy);
-    label(49, 219, tr("Conecta", "Connect"), 77, 420);
-    label(49, 302, tr("tu casa", "your home"), 74, 430);
+    label(49, 219, tr("Conecta", "Connect", "ホームを"), 77, 420);
+    label(49, 302, tr("tu casa", "your home", "接続しよう"), 74, 430);
     int count = savedServer ? 3 : 2;
     int top = savedServer ? 330 : 376, step = savedServer ? 77 : 107;
     for (int i = 0; i < count; ++i) {
       rect(52, top + step * i, 417, savedServer ? 65 : 89, menu == i ? mint : panel, 17);
-      string name = savedServer && i == 0 ? (worker ? tr("Conectando…", "Connecting…") : tr("Entrar en mi casa", "Enter my home"))
-          : i == count - 1 ? tr("Probar demo", "Try Demo")
-          : savedServer ? tr("Cambiar servidor", "Change server") : tr("Configurar servidor", "Configure Server");
+      string name = savedServer && i == 0 ? (worker ? tr("Conectando…", "Connecting…", "接続中…") : tr("Entrar en mi casa", "Enter my home", "マイホームを開く"))
+          : i == count - 1 ? tr("Probar demo", "Try Demo", "デモを試す")
+          : savedServer ? tr("Cambiar servidor", "Change server", "サーバーを変更") : tr("Configurar servidor", "Configure Server", "サーバーを設定");
       label(76, top + step * i + (savedServer ? 43 : 56), name, 29, 370, menu == i ? navy : white);
     }
     if (!message.empty()) label(52, 580, localError(message), 18, 420, 0xffbb95);
@@ -683,14 +726,15 @@ void draw() {
     label(462, 634, "Alberto Antonio Mariscal Casado", 20, 350, 0xc0cee3);
     label(
         75, 634,
-        tr("X    Idioma     ‹  Español  ›", "X    Language     ‹  English  ›"),
+        tr("X    Idioma     ‹  Español  ›", "X    Language     ‹  English  ›",
+           "X    言語       ‹  日本語  ›"),
         22, 348, mint);
-    if (english) {
+    if (language != Es) {
       rect(820, 591, 380, 84, navy);
-      label(875, 639, "A   Select        B   Back", 24, 320);
+      label(875, 639, tr("A   Seleccionar    B   Volver", "A   Select        B   Back", "A   選択          B   戻る"), 24, 320);
     }
   } else if (screen == Pair) {
-    label(54, 85, tr("Configurar con el móvil", "Set up by phone"), 44, 1070);
+    label(54, 85, tr("Configurar con el móvil", "Set up by phone", "スマホで設定"), 44, 1070);
     auto &q = *pairer.qr;
     int n = q.getSize(), m = 420 / (n + 8), side = (n + 8) * m;
     rect(55, 146, side, side, 0xffffff);
@@ -699,30 +743,35 @@ void draw() {
         if (q.getModule(x, y))
           rect(55 + (4 + x) * m, 146 + (4 + y) * m, m, m, 0);
     label(509, 183,
-          tr("1   Escanea en la misma Wi-Fi.", "1   Scan on the same Wi-Fi."),
+          tr("1   Escanea en la misma Wi-Fi.", "1   Scan on the same Wi-Fi.",
+             "1   同じWi-FiでQRを読み取る"),
           29, 671);
     label(509, 242,
           tr("2   Verifica la huella del certificado.",
-             "2   Check the certificate fingerprint."),
+             "2   Check the certificate fingerprint.",
+             "2   証明書のフィンガープリントを確認"),
           27, 671);
     label(509, 289,
           tr("Si no puedes verificarla, cancela.",
-             "If you cannot verify it, cancel."),
+             "If you cannot verify it, cancel.",
+             "確認できない場合はキャンセルしてください。"),
           24, 669, 0xffcb96);
     label(509, 346, "SHA-256", 20, 590, mint);
     for (int j = 0; j < 2; j++)
       label(509, 381 + j * 32, pairer.fingerprint.substr(j * 32, 32), 23, 680);
     label(509, 484,
           tr("3   Introduce URL y token en el móvil.",
-             "3   Enter URL and token on your phone."),
+             "3   Enter URL and token on your phone.",
+             "3   スマホでURLとトークンを入力"),
           26, 670);
     label(509, 546,
           tr("Un solo uso   /   Caduca en 3 minutos",
-             "One use   /   Expires in 3 minutes"),
+             "One use   /   Expires in 3 minutes",
+             "1回限り   /   3分で有効期限切れ"),
           22, 650, mint);
-    label(950, 638, tr("B   Cancelar", "B   Cancel"), 24, 230);
+    label(950, 638, tr("B   Cancelar", "B   Cancel", "B   キャンセル"), 24, 230);
   } else if (screen == Review) {
-    label(65, 150, tr("¿Conectar a este servidor?", "Connect to this server?"),
+    label(65, 150, tr("¿Conectar a este servidor?", "Connect to this server?", "このサーバーに接続しますか？"),
           44, 1100);
     for (int i = 0; i < 6; i++)
       if (i * 44 < (int)job.api.url.size())
@@ -732,50 +781,52 @@ void draw() {
             tr("HTTP local: el token se enviará sin cifrar. Usa solo una red "
                "de confianza.",
                "Local HTTP sends your token in plain text. Use only a trusted "
-               "network."),
+               "network.",
+               "ローカルHTTPではトークンが平文で送信されます。信頼できるネットワークのみで使用してください。"),
             24, 1100, 0xffbb95);
-    label(65, 540, tr("Solo para esta sesión", "For this session only"), 26,
+    label(65, 540, tr("Solo para esta sesión", "For this session only", "このセッションのみ有効"), 26,
           990);
-    label(65, 638, tr("A    Conectar", "A    Connect"), 26, 450, mint);
-    label(950, 638, tr("B    Cancelar", "B    Cancel"), 26, 230);
+    label(65, 638, tr("A    Conectar", "A    Connect", "A    接続"), 26, 450, mint);
+    label(950, 638, tr("B    Cancelar", "B    Cancel", "B    キャンセル"), 26, 230);
   } else if (screen == Setup) {
     img({0, 0, 1199, 650}, {0, 0, 1200, 675});
     rect(22, 118, 552, 509, navy, 24);
     label(449, 156, "0.5.1", 18, 110, mint);
-    label(52, 203, tr("Configurar servidor", "Configure Server"), 43, 515);
+    label(52, 203, tr("Configurar servidor", "Configure Server", "サーバー設定"), 43, 515);
     string choices[] = {
         addr,
         string(std::min<size_t>(secret.size(), 16), '*') +
-            (secret.empty() ? tr("Token de acceso", "Access token")
+            (secret.empty() ? tr("Token de acceso", "Access token", "アクセストークン")
                             : "   (" + std::to_string(secret.size()) + ")"),
-        worker ? tr("Conectando…", "Connecting…")
-               : tr("Conectar y guardar", "Connect and save"),
-        tr("Cargar servidor.json", "Load servidor.json")};
+        worker ? tr("Conectando…", "Connecting…", "接続中…")
+               : tr("Conectar y guardar", "Connect and save", "接続して保存"),
+        tr("Cargar servidor.json", "Load servidor.json", "servidor.json を読み込む")};
     for (int i = 0; i < 4; i++) {
       rect(52, 230 + i * 71, 505, 60, field == i ? mint : panel, 14);
       label(73, 269 + i * 71, choices[i], 23, 464, field == i ? navy : white);
     }
     rect(52, 514, 505, 60, field == 4 ? mint : panel, 14);
-    label(73, 553, tr("Configurar con QR", "Set up with QR"), 23, 459,
+    label(73, 553, tr("Configurar con QR", "Set up with QR", "QRコードで設定"), 23, 459,
           field == 4 ? navy : white);
-    if (english) {
+    if (language != Es) {
       rect(820, 591, 380, 84, navy);
-      label(875, 639, "A   Select        B   Back", 24, 320);
+      label(875, 639, tr("A   Seleccionar    B   Volver", "A   Select        B   Back", "A   選択          B   戻る"), 24, 320);
     }
     label(52, 608,
           message.empty() ? tr("El token se guarda en la tarjeta SD.",
-                               "Token is saved on the SD card.")
+                               "Token is saved on the SD card.",
+                               "トークンはSDカードに保存されます。")
                           : localError(message),
           19, 518, message.empty() ? white : 0xffbb95);
   } else if (screen == Typing || screen == Find) {
     if (screen == Find) {
-      label(65, 90, tr("Buscar por nombre o ID", "Search name or ID"), 36,
+      label(65, 90, tr("Buscar por nombre o ID", "Search name or ID", "名前またはIDで検索"), 36,
             1090);
       label(65, 155, dash.draft + "_", 28, 1080, mint);
     } else {
       label(65, 90,
-            field ? tr("Token de acceso", "Access token")
-                  : tr("URL del servidor", "Server URL"),
+            field ? tr("Token de acceso", "Access token", "アクセストークン")
+                  : tr("URL del servidor", "Server URL", "サーバーURL"),
             42, 1050);
       label(65, 160,
             field ? string(std::min<size_t>(secret.size(), 22), '*') + "   " +
@@ -792,14 +843,15 @@ void draw() {
           tr("A   Escribir      X   Borrar      May   Mayúsculas      OK   "
              "Siguiente      Fin   Volver",
              "A   Type       X   Delete       Shift   Uppercase       OK   "
-             "Next       End   Return"),
+             "Next       End   Return",
+             "A   入力      X   削除      大   大文字切替      OK   次へ      完了   戻る"),
           23, 1090);
   } else {
     if (screen == Demo) {
       img({0, 660, 1199, 156}, {0, 0, 1200, 161});
-      if (english) {
+      if (language != Es) {
         rect(0, 84, 480, 76, navy);
-        label(53, 141, "My Home", 53, 430);
+        label(53, 141, tr("Mi casa", "My Home", "マイホーム"), 53, 430);
       }
     } else
       nav();
@@ -808,17 +860,18 @@ void draw() {
     else if(dash.tab==Settings && screen!=Demo) drawSettings();
     else {
       if (screen != Demo) {
+        string roomTitle = dash.room == "Sin asignar / Unassigned" ? tr("Sin asignar / Unassigned", "Sin asignar / Unassigned", "未割り当て") : dash.room;
         label(36, 136,
-              dash.assign >= 0 ? tr("Indicador ", "Metric ") +
+              dash.assign >= 0 ? tr("Indicador ", "Metric ", "インジケーター ") +
                                      std::to_string(dash.assign + 1)
-                               : (dash.tab == Rooms && !dash.room.empty() ? dash.room : titleFor(dash.tab)),
+                               : (dash.tab == Rooms && !dash.room.empty() ? roomTitle : titleFor(dash.tab)),
               34, 412);
         if (dash.tab == Everything)
           label(451, 132,
-                dash.query.empty() ? tr("Buscar", "Search") : dash.query, 22,
+                dash.query.empty() ? tr("Buscar", "Search", "検索") : dash.query, 22,
                 360, mint);
       }
-      if(dash.tab==Rooms && !dash.areasOk) label(450,132,tr("Áreas no disponibles","Areas unavailable"),18,420,amber);
+      if(dash.tab==Rooms && !dash.areasOk) label(450,132,tr("Áreas no disponibles","Areas unavailable","エリア情報を取得できません"),18,420,amber);
       int base = pos / 6 * 6;
       if (items.size() > 6)
         label(930, 135,
@@ -829,8 +882,9 @@ void draw() {
         label(40, 300,
               dash.tab == Favorites
                   ? tr("Pulsa Y sobre una tarjeta para guardarla aquí",
-                       "Press Y on a card to save it here")
-                  : tr("Sin resultados", "No matches"),
+                       "Press Y on a card to save it here",
+                       "カードで Y を押すとお気に入りに登録できます")
+                  : tr("Sin resultados", "No matches", "該当する項目がありません"),
               30, 920);
       SDL_Rect pics[] = {{39, 837, 172, 164},   {435, 835, 147, 166},
                          {801, 838, 164, 162},  {37, 1035, 172, 170},
@@ -847,11 +901,12 @@ void draw() {
         auto opts=actions(e);
         int tint=opts.empty()?cyan:mint;
         rect(x+17,y+17,144,29,0x243b59,9);
-        label(x+25,y+38,roomCard?tr("Estancia","Room"):deviceType(e),16,130,tint);
-        label(x+18,y+78,e.name,25,332);
-        string value=roomCard?e.state+tr(" dispositivos"," devices"):e.temp.empty()?stateText(e)+(e.unit.empty()?"":" "+e.unit):e.temp+"  "+stateText(e);
-        if(e.domain()=="scene")value=e.state=="unavailable"?tr("No disponible","Unavailable"):tr("Escena","Scene");
-        if(e.domain()=="camera")value=available(e)?tr("Instantánea","Snapshot"):tr("No disponible","Unavailable");
+        label(x+25,y+38,roomCard?tr("Estancia","Room","部屋"):deviceType(e),16,130,tint);
+        string cardName = (roomCard && e.name == "Sin asignar / Unassigned") ? tr("Sin asignar / Unassigned", "Sin asignar / Unassigned", "未割り当て") : e.name;
+        label(x+18,y+78,cardName,25,332);
+        string value=roomCard?e.state+tr(" dispositivos"," devices"," 台のデバイス"):e.temp.empty()?stateText(e)+(e.unit.empty()?"":" "+e.unit):e.temp+"  "+stateText(e);
+        if(e.domain()=="scene")value=e.state=="unavailable"?tr("No disponible","Unavailable","利用不可"):tr("Escena","Scene","シーン");
+        if(e.domain()=="camera")value=available(e)?tr("Instantánea","Snapshot","スナップショット"):tr("No disponible","Unavailable","利用不可");
         label(x+18,y+123,value,30,332,e.state=="on"?amber:white);
         if(e.domain()=="light" && e.attrs.contains("brightness") && e.attrs["brightness"].is_number() && e.state=="on") {
           int pct=int(std::clamp(e.attrs["brightness"].get<double>(),0.,255.)*100/255);
@@ -861,41 +916,41 @@ void draw() {
         if(!roomCard && e.domain()!="climate" && !opts.empty() && screen!=Demo && dash.assign<0 && (quickToggle(e) || std::any_of(opts.begin(),opts.end(),[](const Action &a){return a.step>0;}))) {
           rect(x+17,y+140,200,35,0x205451,10);
           rect(x+225,y+140,128,35,0x243b59,10);
-          label(x+29,y+164,quickToggle(e)?opts.front().name:tr("Ajustar","Adjust"),19,180,mint);
-          label(x+235,y+164,tr("Ajustes","Details"),19,110,cyan);
-        } else label(x+29,y+164,roomCard?tr("A  Abrir habitación","A  Open room"):(domain(e,"camera")?tr("A Ver cámara","A View camera"):energy(e)?tr("A Historial","A History"):opts.empty()?tr("No disponible","Unavailable"):tr("A  Controlar","A  Control")),19,310,tint);
+          label(x+29,y+164,quickToggle(e)?opts.front().name:tr("Ajustar","Adjust","調整"),19,180,mint);
+          label(x+235,y+164,tr("Ajustes","Details","詳細"),19,110,cyan);
+        } else label(x+29,y+164,roomCard?tr("A  Abrir habitación","A  Open room","A  部屋を開く"):(domain(e,"camera")?tr("A Ver cámara","A View camera","A カメラを見る"):energy(e)?tr("A Historial","A History","A 履歴を見る"):opts.empty()?tr("No disponible","Unavailable","利用不可"):tr("A  Controlar","A  Control","A  操作する")),19,310,tint);
       }
     }
     if (screen == Demo) {
-      label(34, 640, tr("Modo demo", "Demo mode"), 22, 480, mint);
-      label(855, 640, tr("A  Seleccionar    B  Volver", "A  Select    B  Back"),
+      label(34, 640, tr("Modo demo", "Demo mode", "デモモード"), 22, 480, mint);
+      label(855, 640, tr("A  Seleccionar    B  Volver", "A  Select    B  Back", "A  選択      B  戻る"),
             24, 330);
     } else {
       string hint =
           message.empty()
               ? (dash.failed
-                     ? tr("No se pudo guardar en SD", "Could not save to SD")
-                 : worker ? tr("Actualizando…", "Refreshing…")
+                     ? tr("No se pudo guardar en SD", "Could not save to SD", "SDカードに保存できませんでした")
+                 : worker ? tr("Actualizando…", "Refreshing…", "更新中…")
                  : dash.tab == Summary
-                     ? (dash.inside ? tr("A  Abrir / Controlar    ZL / ZR  Estancias    Y  Exterior","A Open / Control    ZL / ZR Rooms    Y Exterior") : tr("A Abrir · ZR Asignar · ZL Restaurar · Y Interior","A Open · ZR Assign · ZL Reset · Y Interior"))
+                     ? (dash.inside ? tr("A  Abrir / Controlar    ZL / ZR  Estancias    Y  Exterior","A Open / Control    ZL / ZR Rooms    Y Exterior","A 開く・操作    ZL / ZR 部屋切替    Y 外観") : tr("A Abrir · ZR Asignar · ZL Restaurar · Y Interior","A Open · ZR Assign · ZL Reset · Y Interior","A 開く · ZR 割当 · ZL リセット · Y 室内"))
                  : items.empty() ? ""
                                  : items[pos].name + "   /   " + items[pos].id)
               : localError(message);
-      if(dash.tab==Favorites && !items.empty() && message.empty() && !worker)hint=tr("ZL / ZR Reordenar favorito","ZL / ZR Reorder favorite");
+      if(dash.tab==Favorites && !items.empty() && message.empty() && !worker)hint=tr("ZL / ZR Reordenar favorito","ZL / ZR Reorder favorite","ZL / ZR お気に入りを並び替え");
       label(35, 615, hint, 18, online?1120:750, message.empty() ? muted : amber);
-      label(35, 654, tr("L / R   Vistas", "L / R   Tabs"), 19, 180, cyan);
-      label(218,654,dash.tab==Summary?tr("X Actualizar","X Refresh"):dash.tab==Settings?tr("X Actualizar","X Refresh"):(!items.empty() && quickToggle(items[pos])?tr("X Enc./Apag.","X Toggle"):tr("X Actualizar","X Refresh")),19,184);
-      if(!online)label(810,615,tr("Sin conexión · reintentando","Offline · retrying"),17,380,amber);
-      label(416, 654, tr("–   Buscar", "–   Search"), 19, 162, mint);
+      label(35, 654, tr("L / R   Vistas", "L / R   Tabs", "L / R   タブ"), 19, 180, cyan);
+      label(218,654,dash.tab==Summary?tr("X Actualizar","X Refresh","X 更新"):dash.tab==Settings?tr("X Actualizar","X Refresh","X 更新"):(!items.empty() && quickToggle(items[pos])?tr("X Enc./Apag.","X Toggle","X オン/オフ"):tr("X Actualizar","X Refresh","X 更新")),19,184);
+      if(!online)label(810,615,tr("Sin conexión · reintentando","Offline · retrying","オフライン · 再接続中"),17,380,amber);
+      label(416, 654, tr("–   Buscar", "–   Search", "–   検索"), 19, 162, mint);
       label(592, 654,
-            (dash.tab == Settings || (dash.tab==Rooms && dash.room.empty())) ? "" : dash.tab == Summary ? tr("Y   Vista", "Y   View")
-                                : tr("Y   Favorito", "Y   Favorite"),
+            (dash.tab == Settings || (dash.tab==Rooms && dash.room.empty())) ? "" : dash.tab == Summary ? tr("Y   Vista", "Y   View", "Y   表示切替")
+                                : tr("Y   Favorito", "Y   Favorite", "Y   お気に入り"),
             19, 175);
       label(798, 654,
-            dash.assign >= 0 ? tr("A   Asignar", "A   Assign")
-                             : tr("A   Elegir", "A   Select"),
+            dash.assign >= 0 ? tr("A   Asignar", "A   Assign", "A   割当")
+                             : tr("A   Elegir", "A   Select", "A   選択"),
             19, 164);
-      label(1018, 654, tr("B   Volver", "B   Back"), 19, 162);
+      label(1018, 654, tr("B   Volver", "B   Back", "B   戻る"), 19, 162);
     }
     if (screen==Detail)drawDetail();
     else if (climatePanel()) drawClimate();
@@ -904,7 +959,7 @@ void draw() {
       rect(220, 100, 760, 495, mint, 26);
       rect(223, 103, 754, 489, navy, 24);
       label(255, 151, selectedAction.name, 32, 680);
-      label(255, 185, selectedAction.state, 22, 680, cyan);
+      label(255, 185, stateText(selectedAction), 22, 680, cyan);
       if(adjusting && actionPos<(int)opts.size()) {
         auto &a=opts[actionPos];
         label(255,255,a.name,32,680);
@@ -916,7 +971,7 @@ void draw() {
         rect(270+fill,375,20,32,white,8);
         label(280,450,J(a.lo).dump(),20,200);
         label(800,450,J(a.hi).dump(),20,120);
-        label(255,568,tr("A Aplicar   B Cancelar   ← → Ajustar","A Apply   B Cancel   ← → Adjust"),23,680,mint);
+        label(255,568,tr("A Aplicar   B Cancelar   ← → Ajustar","A Apply   B Cancel   ← → Adjust","A 適用   B キャンセル   ← → 調整"),23,680,mint);
       } else {
       int base=actionPos/8*8;
       for(int i=0;i<8 && base+i<(int)opts.size();++i) {
@@ -925,7 +980,7 @@ void draw() {
         rect(x,y,340,65,focus?mint:panel,14);
         label(x+18,y+42,opts[base+i].name,24,305,focus?navy:white);
       }
-      label(255, 568, tr("A  Ejecutar     B  Cancelar", "A  Execute     B  Cancel"), 23, 680, mint);
+      label(255, 568, tr("A  Ejecutar     B  Cancelar", "A  Execute     B  Cancel", "A  実行       B  キャンセル"), 23, 680, mint);
       }
     }
   }
@@ -934,37 +989,52 @@ void draw() {
     popupPos=std::min(popupPos,std::max(0,int(list.size())-1));
     int page=popupPos/6;
     rect(160,85,880,505,mint,24); rect(163,88,874,499,navy,22);
-    string title=summaryPopup==0?tr("Alertas","Alerts"):summaryPopup==1?tr("Presencia","Presence"):tr("Luces","Lights");
+    string title=summaryPopup==0?tr("Alertas","Alerts","アラート"):summaryPopup==1?tr("Presencia","Presence","在宅状況"):tr("Luces","Lights","照明");
     label(190,138,title+" · "+std::to_string(list.size()),34,800);
-    if(list.empty()) label(190,260,summaryPopup==0?tr("Sin alertas activas","No active alerts"):tr("Sin dispositivos","No devices"),28,800,mint);
+    if(list.empty()) label(190,260,summaryPopup==0?tr("Sin alertas activas","No active alerts","アクティブなアラートはありません"):tr("Sin dispositivos","No devices","デバイスがありません"),28,800,mint);
     for(int i=0;i<6 && page*6+i<(int)list.size();++i) {
       auto &e=list[page*6+i]; int y=155+i*61; bool focus=popupPos==page*6+i;
       rect(185,y,830,55,focus?mint:panel,12);if(focus)rect(188,y+3,824,49,panel,10);
       label(200,y+23,e.name,22,590);
-      string details=(e.area.empty()?string(""):e.area+" · ")+(summaryPopup==0?(e.state=="unavailable"?tr("Sin conexión","Offline"):e.kind+" · "+e.state+" "+e.unit):stateText(e));
+      auto alertKind = [](const string &k) -> string {
+        if (language != Ja) return k;
+        if (k == "door") return "ドア";
+        if (k == "window") return "窓";
+        if (k == "garage_door") return "ガレージドア";
+        if (k == "opening") return "開閉";
+        if (k == "smoke") return "煙";
+        if (k == "gas") return "ガス";
+        if (k == "moisture") return "水漏れ";
+        if (k == "carbon_monoxide") return "一酸化炭素";
+        if (k == "battery") return "バッテリー";
+        if (k == "problem") return "異常";
+        if (k == "safety") return "安全";
+        return k;
+      };
+      string details=(e.area.empty()?string(""):e.area+" · ")+(summaryPopup==0?(e.state=="unavailable"?tr("Sin conexión","Offline","オフライン"):alertKind(e.kind)+" · "+stateText(e)+(e.unit.empty()?"":" "+e.unit)):stateText(e));
       label(200,y+45,details,17,590,summaryPopup==0?amber:muted);
       if(summaryPopup==2 && quickToggle(e)) {
         rect(795,y+7,205,41,e.state=="on"?0x205451:0x29465e,11);
-        label(814,y+34,e.state=="on"?tr("Apagar","Turn off"):tr("Encender","Turn on"),20,174,mint);
+        label(814,y+34,e.state=="on"?tr("Apagar","Turn off","オフにする"):tr("Encender","Turn on","オンにする"),20,174,mint);
       }
     }
     rect(185,528,75,46,panel,10);label(212,558,"<",22,45,mint);
     label(272,558,std::to_string(page+1)+" / "+std::to_string(std::max(1,int((list.size()+5)/6))),20,88,mint);
     rect(345,528,55,46,panel,10);label(365,558,">",22,30,mint);
-    if(summaryPopup==2){rect(415,528,275,46,0x29465e,10);label(430,558,tr("X Apagar todas","X All lights off"),21,255,mint);label(718,560,tr("A Cambiar   B Cerrar","A Toggle   B Close"),20,280,mint);}
+    if(summaryPopup==2){rect(415,528,275,46,0x29465e,10);label(430,558,tr("X Apagar todas","X All lights off","X すべて消灯"),21,255,mint);label(718,560,tr("A Cambiar   B Cerrar","A Toggle   B Close","A 切替   B 閉じる"),20,280,mint);}
     else if(summaryPopup==0){
       rect(415,528,360,46,0x29465e,10);
-      label(430,558,tr("X Notificaciones","X Notifications")+(notices.status==NoticeStatus::Ready?" · "+std::to_string(notices.rows.size()):""),21,335,mint);
-      label(805,560,tr("B Cerrar","B Close"),22,195,mint);
-    } else label(418,560,tr("B Cerrar","B Close"),22,585,mint);
+      label(430,558,tr("X Notificaciones","X Notifications","X 通知")+(notices.status==NoticeStatus::Ready?" · "+std::to_string(notices.rows.size()):""),21,335,mint);
+      label(805,560,tr("B Cerrar","B Close","B 閉じる"),22,195,mint);
+    } else label(418,560,tr("B Cerrar","B Close","B 閉じる"),22,585,mint);
   }
   if(noticeOpen)drawNotices();
   if(bulkConfirm){
     rect(255,215,690,240,mint,22);rect(258,218,684,234,navy,20);
-    label(285,280,tr("¿Apagar todas las luces encendidas?","Turn off all currently lit lights?"),30,630);
-    label(285,324,tr("Solo las luces disponibles y encendidas.","Only available lights that are on."),21,630,muted);
-    rect(285,356,316,66,0x205451,12);label(309,396,tr("A Confirmar","A Confirm"),24,270,mint);
-    rect(617,356,296,66,panel,12);label(641,396,tr("B Cancelar","B Cancel"),24,250);
+    label(285,280,tr("¿Apagar todas las luces encendidas?","Turn off all currently lit lights?","点灯中の照明をすべて消しますか？"),30,630);
+    label(285,324,tr("Solo las luces disponibles y encendidas.","Only available lights that are on.","利用可能で点灯中の照明のみ消灯します。"),21,630,muted);
+    rect(285,356,316,66,0x205451,12);label(309,396,tr("A Confirmar","A Confirm","A 実行"),24,270,mint);
+    rect(617,356,296,66,panel,12);label(641,396,tr("B Cancelar","B Cancel","B キャンセル"),24,250);
   }
   if(!banner.empty() && screen==Live && summaryPopup<0 && !noticeOpen){rect(360,80,480,38,0x29465e,9);label(373,105,banner,18,455,amber);}
   if(dash.dim && (screen==Live || screen==Detail || screen==Confirm)){
@@ -1096,7 +1166,7 @@ void key(Key k) {
     return;
   }
   if (screen == Home) {
-    if (k == Refresh || k == Left || k == Right)
+    if (k == Refresh || k == More || k == Left || k == Right)
       changeLang();
     if (k == Up || k == Down)
       menu = (menu + (k == Down ? 1 : (savedServer ? 2 : 1))) % (savedServer ? 3 : 2);
@@ -1106,9 +1176,15 @@ void key(Key k) {
       } else if (menu == (savedServer ? 2 : 1)) {
         screen = Demo;
         items = sample;
-        if (english) {
+        if (language == En) {
           const char *names[] = {"Living Room", "Room Temp",  "Solar Power",
                                  "Fan",         "Smart Plug", "Battery"};
+          for (int i = 0; i < 6; i++)
+            items[i].name = names[i];
+          items[2].state = "2.8";
+        } else if (language == Ja) {
+          const char *names[] = {"リビング照明", "室温",           "太陽光発電",
+                                 "扇風機",       "スマートプラグ", "バッテリー"};
           for (int i = 0; i < 6; i++)
             items[i].name = names[i];
           items[2].state = "2.8";
@@ -1234,7 +1310,7 @@ void key(Key k) {
           else if(settingsPos==2)showTab(Energy);
           else if(settingsPos==3){dash.dim=!dash.dim;dash.save();}
           else if(settingsPos==4){dash.refreshSeconds=dash.refreshSeconds==10?20:dash.refreshSeconds==20?60:10;dash.save();}
-          else if(settingsPos==5){std::fill(dash.slots.begin(),dash.slots.end(),"");dash.save();banner=tr("Indicadores automáticos activados","Automatic metrics enabled");bannerUntil=SDL_GetTicks()+4000;}
+          else if(settingsPos==5){std::fill(dash.slots.begin(),dash.slots.end(),"");dash.save();banner=tr("Indicadores automáticos activados","Automatic metrics enabled","自動インジケーターを有効にしました");bannerUntil=SDL_GetTicks()+4000;}
           else if(settingsPos==6)changeLang();
           else if(settingsPos==7)start();
           else if(settingsPos==8){screen=Setup;field=0;addr=job.api.url;secret.clear();message.clear();}
@@ -1242,7 +1318,7 @@ void key(Key k) {
         return;
       }
       if (dash.tab == Summary) {
-        if(!dash.inside && dash.tile<6 && k==PrevPage){dash.slots[dash.tile].clear();dash.save();banner=tr("Indicador automático","Automatic metric");bannerUntil=SDL_GetTicks()+3500;return;}
+        if(!dash.inside && dash.tile<6 && k==PrevPage){dash.slots[dash.tile].clear();dash.save();banner=tr("Indicador automático","Automatic metric","自動インジケーターに戻しました");bannerUntil=SDL_GetTicks()+3500;return;}
         if(!dash.inside && dash.tile<6 && k==NextPage){dash.assign=dash.tile;findStart();return;}
         if (k == Pin) {dash.inside=!dash.inside; if(dash.tile>=9)dash.tile=0;}
         if(dash.inside && roomCount()>0 && (k==PrevPage || k==NextPage)) {
@@ -1493,7 +1569,7 @@ int main(int argc, char **argv) {
     return 3;
   string lang;
   std::ifstream(pref) >> lang;
-  english = lang == "en";
+  language = lang == "en" ? En : lang == "ja" ? Ja : Es;
   savedServer = hasSavedServer();
 #ifndef __SWITCH__
   signal(SIGPIPE, SIG_IGN);
@@ -1541,6 +1617,11 @@ int main(int argc, char **argv) {
   vector<unsigned char> data((std::istreambuf_iterator<char>(in)), {});
   if (data.empty() || !stbtt_InitFont(&font, data.data(), 0))
     return 7;
+  vector<unsigned char> jpData;
+  if (std::ifstream jpIn(ROOT "ipagp.ttf", std::ios::binary); jpIn) {
+    jpData.assign((std::istreambuf_iterator<char>(jpIn)), {});
+    hasJpFont = !jpData.empty() && stbtt_InitFont(&jpFont, jpData.data(), 0);
+  }
 #ifndef __SWITCH__
   if (argc == 2 && string(argv[1]) == "--language-test") {
     key(Refresh);
@@ -1549,11 +1630,21 @@ int main(int argc, char **argv) {
     running = false;
   }
   if (argc == 2 && string(argv[1]) == "--check-english") {
-    if (!english)
+    if (language != En)
       return 33;
     key(Accept);
     draw();
     SDL_SaveBMP(canvas, "english.bmp");
+    running = false;
+  }
+  if (argc == 2 && string(argv[1]) == "--check-japanese") {
+    if (language != Ja || !hasJpFont)
+      return 35;
+    draw();
+    SDL_SaveBMP(canvas, "japanese-home.bmp");
+    key(Accept);
+    draw();
+    SDL_SaveBMP(canvas, "japanese-setup.bmp");
     running = false;
   }
   if (argc == 2 && string(argv[1]) == "--pair-test") {
@@ -1617,8 +1708,14 @@ int main(int argc, char **argv) {
     SDL_SaveBMP(canvas, "inside.bmp");
     running = false;
   }
-  if (argc == 2 && (string(argv[1]) == "--ui-048" || string(argv[1]) == "--ui-050-en")) {
-    screen=Live; dash.open("ui050","");dash.areasOk=true; english=string(argv[1])=="--ui-050-en"; last=SDL_GetTicks();
+  if (argc == 2 && (string(argv[1]) == "--ui-048" || string(argv[1]) == "--ui-050-en" || string(argv[1]) == "--ui-050-ja")) {
+    language = string(argv[1]) == "--ui-050-en" ? En : string(argv[1]) == "--ui-050-ja" ? Ja : Es;
+    if (language == Ja) {
+      screen = Home; draw(); SDL_SaveBMP(canvas, "050-home.bmp");
+      screen = Setup; draw(); SDL_SaveBMP(canvas, "050-setup.bmp");
+      screen = Home; menu = savedServer ? 2 : 1; key(Accept); draw(); SDL_SaveBMP(canvas, "050-demo.bmp");
+    }
+    screen=Live; dash.open("ui050","");dash.areasOk=true; last=SDL_GetTicks();
     dash.all={
       {"light.salon","Lámpara del salón","on",""},
       {"light.dorm","Luz del dormitorio","off",""},
@@ -1636,9 +1733,12 @@ int main(int argc, char **argv) {
     };
     const char *areasEs[]={"Salón","Dormitorio","Cocina","Salón","Despacho","Terraza","Estudio"};
     const char *areasEn[]={"Living room","Bedroom","Kitchen","Living room","Office","Terrace","Study"};
+    const char *areasJa[]={"リビング","寝室","キッチン","リビング","書斎","テラス","仕事部屋"};
     const char *namesEn[]={"Living room lamp","Bedroom light","Kitchen light","Living room AC","Desk plug","Terrace blind","Study fan","Alex","Sam","Front door","Solar power","Consumption","Outdoor"};
-    for(int i=0;i<7;i++)dash.all[i].area=english?areasEn[i]:areasEs[i];
-    if(english)for(size_t i=0;i<dash.all.size();i++)dash.all[i].name=namesEn[i];
+    const char *namesJa[]={"リビング照明","寝室ライト","キッチン照明","リビングエアコン","デスクプラグ","テラスシャッター","書斎の扇風機","太郎","花子","玄関ドア","太陽光発電","消費電力","屋外"};
+    for(int i=0;i<7;i++)dash.all[i].area=language==En?areasEn[i]:language==Ja?areasJa[i]:areasEs[i];
+    if(language==En)for(size_t i=0;i<dash.all.size();i++)dash.all[i].name=namesEn[i];
+    else if(language==Ja)for(size_t i=0;i<dash.all.size();i++)dash.all[i].name=namesJa[i];
     auto &ac=dash.all[3];
     ac.attrs={{"supported_features",1|8|16|32},{"temperature",23},{"min_temp",16},{"max_temp",30},{"target_temp_step",0.5},
       {"hvac_modes",{"off","cool","heat","auto","dry","fan_only"}},{"fan_modes",{"auto","low","high"}},
@@ -1651,7 +1751,7 @@ int main(int argc, char **argv) {
     draw(); SDL_SaveBMP(canvas,"048-lights.bmp"); key(Back);
     tap(140,310); if(summaryPopup!=0) return 103;
     draw(); SDL_SaveBMP(canvas,"048-alerts.bmp");
-    notices={NoticeStatus::Ready,{{"backup",tr("Copia completada","Backup complete"),tr("La copia de seguridad de Home Assistant se ha completado correctamente.","The Home Assistant backup was completed successfully."),"2026-12-23T12:00:00Z"},{"battery",tr("Batería baja","Low battery"),tr("Revisa la batería del sensor de entrada.","Check the battery in the front door sensor."),"2026-12-23T11:00:00Z"}}};
+    notices={NoticeStatus::Ready,{{"backup",tr("Copia completada","Backup complete","バックアップ完了"),tr("La copia de seguridad de Home Assistant se ha completado correctamente.","The Home Assistant backup was completed successfully.","Home Assistant のバックアップが正常に完了しました。"),"2026-12-23T12:00:00Z"},{"battery",tr("Batería baja","Low battery","バッテリー残量低下"),tr("Revisa la batería del sensor de entrada.","Check the battery in the front door sensor.","玄関ドアセンサーのバッテリー残量を確認してください。"),"2026-12-23T11:00:00Z"}}};
     key(More);if(!noticeOpen||noticeDetail)return 151;
     draw();SDL_SaveBMP(canvas,"051-notifications.bmp");
     key(Accept);if(!noticeDetail||selectedNotice.id!="backup")return 152;
@@ -1874,12 +1974,17 @@ int main(int argc, char **argv) {
     if (addr != "https://" || screen != Setup)
       return 13;
     key(Back);
-    bool was = english;
+    Lang was = language;
     key(Refresh);
     draw();
-    if (english == was)
+    if (language == was)
       return 18;
     key(Refresh);
+    if (language != Ja)
+      return 19;
+    key(Refresh);
+    if (language != was)
+      return 20;
     running = false;
   }
 #endif
